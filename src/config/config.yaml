@@ -2,7 +2,7 @@
 
 mlflow:
   tracking_uri: "http://127.0.0.1:5000"
-  experiment_name: "test1"
+  experiment_name: "Churn_prediction"
 
 data:
   raw_path: data/raw/
@@ -35,81 +35,130 @@ data:
   pipeline_name: preprocessor.pkl
   random_state: 42
   shuffle: True
-  threshold: 0.1
+  threshold: 0.2
+
 
 models:
-  RANSACRegressor:
-    min_samples: [0.5, 0.75, 0.9]
-    residual_threshold: [null, 5.0, 10.0, 20.0]
-    stop_probability: [0.95, 0.99]
 
-  Ridge:
+  RidgeClassifier:
     alpha: [0.01, 0.1, 1.0, 10.0, 100.0]
+    class_weight: [balanced, null]
     fit_intercept: [true, false]
     solver: ["auto", "svd", "cholesky", "lsqr"]
 
-  RidgeCV:
-    alphas:
-      - [0.001, 0.01, 0.1, 1.0, 10.0, 100.0]
-    fit_intercept: [true, false]
-    scoring: ["r2", "neg_mean_squared_error"]
-
-  Lasso:
-    alpha: [0.0001, 0.001, 0.01, 0.1, 1.0]
-    fit_intercept: [true, false]
-    selection: ["cyclic", "random"]
-    max_iter: [5000, 10000]
-
-  LassoCV:
-    alphas:
-      - [0.0001, 0.001, 0.01, 0.1, 1.0]
-    cv: [3, 5, 10]
-    fit_intercept: [true, false]
-    max_iter: [5000, 10000]
-    selection: ["cyclic", "random"]
-
-  DecisionTreeRegressor:
-    criterion: ["squared_error", "poisson", "absolute_error"]
+  DecisionTreeClassifier:
+    criterion: ["gini", "entropy", "log_loss"]
+    splitter: ["best", "random"]
     max_depth: [null, 3, 5, 10, 20]
     min_samples_split: [2, 5, 10, 20]
     min_samples_leaf: [1, 2, 4, 8]
     max_features: [null, "sqrt", "log2"]
+    class_weight: ["balanced", null]
     ccp_alpha: [0.0, 0.001, 0.01]
 
-  ExtraTreeRegressor:
-    criterion: ["squared_error", "absolute_error", "squared_error"]
+
+
+  SGDClassifier:
+    loss: ["hinge", "log_loss", "modified_huber"]
+    penalty: ["l1", "l2", "elasticnet"]
+    alpha: [0.0001, 0.001, 0.01, 0.1]
+    class_weight: ["balanced", null]
+    learning_rate: ["optimal", "adaptive"]
+    eta0: [0.001, 0.01, 0.1]
+    max_iter: [1000, 2000, 5000]
+
+    
+  KNeighborsClassifier:
+    n_neighbors: [3, 5, 7, 9, 11, 15, 21]
+    weights: ["uniform", "distance"]
+    algorithm: ["auto", "ball_tree", "kd_tree", "brute"]
+    p: [1, 2]
+    leaf_size: [15, 30, 45]
+
+
+  HistGradientBoostingClassifier:
+    learning_rate: [0.01, 0.03, 0.05, 0.1]
+    max_iter: [50, 100, 200, 300]
+    max_leaf_nodes: [7, 15, 31, 63]
+    max_depth: [null, 3, 5, 10]
+    min_samples_leaf: [10, 20, 30]
+    l2_regularization: [0.0, 0.1, 1.0, 10.0]
+    class_weight: ["balanced", null]
+
+
+  ExtraTreeClassifier:
+    criterion: ["gini", "entropy", "log_loss"]
+    splitter: ["random", "best"]
     max_depth: [null, 3, 5, 10, 20]
     min_samples_split: [2, 5, 10, 20]
     min_samples_leaf: [1, 2, 4, 8]
     max_features: [null, "sqrt", "log2"]
+    class_weight: [balanced, null]
     ccp_alpha: [0.0, 0.001, 0.01]
 
-  GradientBoostingRegressor:
-    loss: ["squared_error", "absolute_error", "huber"]
+
+  RandomForestClassifier:
+    n_estimators: [100, 200, 300, 500]
+    max_depth: [null, 5, 10, 20]
+    min_samples_split: [2, 5, 10]
+    min_samples_leaf: [1, 2, 4, 8]
+    max_features: ["sqrt", "log2", null]
+    bootstrap: [true]
+    max_samples: [0.7, 0.8, 0.9, null]
+    class_weight: [balanced, balanced_subsample, null]
+
+  ExtraTreesClassifier:
+    n_estimators: [100, 200, 300, 500]
+    max_depth: [null, 5, 10, 20]
+    min_samples_split: [2, 5, 10]
+    min_samples_leaf: [1, 2, 4, 8]
+    max_features: ["sqrt", "log2", null]
+    class_weight: [balanced, null]
+    bootstrap: [true, false]
+    ccp_alpha: [0.0, 0.001, 0.01]
+
+
+  GradientBoostingClassifier:
+    loss: ["log_loss", "exponential"]
     learning_rate: [0.01, 0.03, 0.05, 0.1]
     n_estimators: [50, 100, 200, 300]
+    subsample: [0.6, 0.8, 1.0]
     max_depth: [2, 3, 4, 5]
     min_samples_split: [2, 5, 10]
     min_samples_leaf: [1, 2, 4]
-    subsample: [0.6, 0.8, 1.0]
     max_features: [null, "sqrt", "log2"]
 
-  RandomForestRegressor:
-    n_estimators: [100, 200, 300]
-    max_depth: [null, 5, 10, 20]
-    min_samples_split: [2, 5, 10]
-    min_samples_leaf: [1, 2, 4]
-    bootstrap: [true]
-    max_samples: [0.7, 0.8, 0.9, null]
 
-  AdaBoostRegressor:
-    n_estimators: [50, 100, 200, 300]
+  AdaBoostClassifier:
+    n_estimators: [10, 50, 100, 150]
     learning_rate: [0.01, 0.05, 0.1, 0.5, 1.0]
-    loss: ["linear", "square", "exponential"]
 
-  BaggingRegressor:
-    n_estimators: [10, 50, 100, 200]
+
+  BaggingClassifier:
+    n_estimators: [10, 50, 100, 150]
     max_samples: [0.5, 0.7, 1.0]
     max_features: [0.5, 0.7, 1.0]
     bootstrap: [true, false]
     bootstrap_features: [true, false]
+
+
+
+  StackingClassifier:
+    dt__max_depth: [3, 5, 10, null]
+    rf__n_estimators: [10, 20, 30 , 40]
+    rf__max_depth: [5, 10, 20, null]
+    knn__n_neighbors: [3, 5, 7, 11]
+    final_estimator__C: [0.1, 1.0, 10.0]
+    passthrough: [true, false]
+    cv: [3, 5]
+
+  VotingClassifier:
+    lr__C: [0.1, 1.0, 10.0]
+    rf__n_estimators: [10, 20, 30 , 40]
+    extra__n_estimators: [10, 20, 30 , 40]
+    voting: ["soft"]
+    weights:
+      - [1, 1, 1]
+      - [2, 1, 1]
+      - [1, 2, 1]
+      - [1, 1, 2]

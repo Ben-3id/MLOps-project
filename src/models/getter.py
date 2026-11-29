@@ -9,5 +9,3 @@ mlflow.set_experiment(cfg["mlflow"]["experiment_name"])
 model_uri = "runs:/1deaf569c63545cf8c261b452320b195/model"
 
 model = mlflow.sklearn.load_model(model_uri)
-
-model 

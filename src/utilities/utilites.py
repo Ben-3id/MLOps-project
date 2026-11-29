@@ -1,7 +1,10 @@
 from sklearn.pipeline import Pipeline , make_pipeline
 from sklearn.compose import ColumnTransformer 
 from sklearn.base import BaseEstimator , TransformerMixin
+from sklearn.metrics import precision_recall_curve
+import numpy as np
 from sklearn.preprocessing import StandardScaler , OneHotEncoder
+from sklearn.model_selection import FixedThresholdClassifier
 from pandas import DataFrame
 from typing import List
 import joblib
@@ -20,8 +23,6 @@ def run_ui(src_path):
         cwd=src_path,
         creationflags=subprocess.CREATE_NEW_CONSOLE
     )
-    time.sleep(3)  
-    webbrowser.open("http://localhost:8501")
 
     return process
 
@@ -132,7 +133,8 @@ def Create_preprocessor( example ) :
 
     column_pipe = ColumnTransformer(
     [
-        ("Category" , category_pipeline , category_columns )
+        ("Category" , category_pipeline , category_columns ) ,
+        ("num" , num_pipeline , num_columns )  
     ] , remainder="passthrough"
 )
 
@@ -175,3 +177,73 @@ class Preprocess(BaseEstimator , TransformerMixin):
     def transform(self , X:DataFrame , y:DataFrame = None):
         return self.pipe.transform(X , y)
 
+
+
+
+class ThresholdOptimizer:
+
+    def __init__(
+        self,
+        metric="f1",
+        min_recall=0.80,
+        min_precision=None
+    ):
+        self.metric = metric
+        self.min_recall = min_recall
+        self.min_precision = min_precision
+
+        self.best_threshold = 0.5
+        self.best_score = 0.0
+
+    def fit(self, y_true, y_proba):
+
+        precision, recall, thresholds = (
+            precision_recall_curve(y_true, y_proba)
+        )
+
+        f1_scores = (
+            2 * precision[:-1] * recall[:-1]
+            / (precision[:-1] + recall[:-1] + 1e-10)
+        )
+
+        if self.metric == "f1":
+            scores = f1_scores
+
+        elif self.metric == "precision":
+            scores = precision[:-1]
+
+        elif self.metric == "recall":
+            scores = recall[:-1]
+
+        else:
+            raise ValueError("Unsupported metric")
+
+        # Apply constraints
+        valid = np.ones(len(thresholds), dtype=bool)
+
+        if self.min_recall is not None:
+            valid &= recall[:-1] >= self.min_recall
+
+        if self.min_precision is not None:
+            valid &= precision[:-1] >= self.min_precision
+
+        if not np.any(valid):
+            raise ValueError(
+                "No threshold satisfies the given constraints"
+            )
+
+        valid_scores = np.where(valid, scores, -np.inf)
+
+        best_idx = np.argmax(valid_scores)
+
+        self.best_threshold = thresholds[best_idx]
+        self.best_score = scores[best_idx]
+
+        self.best_precision = precision[best_idx]
+        self.best_recall = recall[best_idx]
+        self.best_f1 = f1_scores[best_idx]
+
+        return self
+
+    def get_threshold(self):
+        return self.best_threshold

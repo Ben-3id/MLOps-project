@@ -20,7 +20,6 @@ async def StartSpain(app :FastAPI):
     creationflags=subprocess.CREATE_NEW_CONSOLE,  # Windows
     )
     src_path = Path(__file__).parent
-    print(src_path)
     run_ui(src_path)
 
     app.processor = Preprocess(config)

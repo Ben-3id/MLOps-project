@@ -1,6 +1,9 @@
 from pandas import DataFrame ,Series
 from sklearn.base import  ClassifierMixin
 from typing import Optional , Dict , Any
+from ..utilities.utilites import ThresholdOptimizer
+
+
 from sklearn.metrics import (
     accuracy_score,
     precision_score,
@@ -14,7 +17,7 @@ from ..settings import load_config
 from pathlib import Path
 import os
 import pandas as pd
-from sklearn.model_selection import RandomizedSearchCV
+from sklearn.model_selection import RandomizedSearchCV , StratifiedKFold
 
 def get_data(cfg):
 
@@ -56,13 +59,19 @@ def train_RS(
         y :  DataFrame| Series,
         Model : ClassifierMixin ,
         params : Dict) -> ClassifierMixin:
+
+    cv = StratifiedKFold(
+        n_splits=3,
+        shuffle=True,
+        random_state=42
+    )
     
     search = RandomizedSearchCV(
         estimator=Model,
         param_distributions=params,
-        n_iter=20,
-        scoring="f1_macro",
-        cv=5,
+        n_iter=10,
+        scoring="average_precision",
+        cv=cv,
         random_state=42,
         n_jobs=-1,
         refit=True,
