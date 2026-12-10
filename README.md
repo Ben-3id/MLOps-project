@@ -52,7 +52,7 @@ Then run the DVC pipeline from the repository root in another terminal:
 uv run dvc repro
 ```
 
-The pipeline writes intermediate data under `src/data/` and the fitted preprocessor to `src/models/dumps/preprocessor.pkl`. Training logs models and classification evaluations to the MLflow experiment configured in `src/config/config.yaml`. Open `http://127.0.0.1:5000` to view the MLflow UI.
+The pipeline writes intermediate data under `src/data/`, the fitted preprocessor to `src/models/dumps/preprocessor.pkl`, the selected threshold-tuned model to `src/models/dumps/best_model.pkl`, and a ranked candidate comparison to `src/models/dumps/model_comparison.csv`. Model metadata is written to `src/models/dumps/best_model.json`. Every candidate run includes the comparison CSV and evaluation reports in MLflow. Open `http://127.0.0.1:5000` to view the MLflow UI.
 
 To run only the data-preparation stages, use:
 
@@ -62,12 +62,16 @@ uv run dvc repro splitting feature_selecting preprocessing
 
 ## API and UI
 
-The repository also includes a FastAPI application (`src/main.py`) and a Streamlit UI (`src/ui_used_ai.py`). These are currently examples rather than an end-to-end serving path for the Bank Marketing pipeline: their request fields and labels describe **student performance**, while the training data and model pipeline use the **Bank Marketing** dataset. The model-loading and prediction endpoints therefore need to be aligned with the trained model and its preprocessor before they can be used together.
+After running the DVC pipeline, start the FastAPI application:
 
-## Current limitations
+```shell
+uv run uvicorn src.main:app --host 127.0.0.1 --port 8000
+```
 
-- The model candidates in `src/models/models.py` and MLflow evaluations use classification metrics. Existing runs logged before this correction still contain regression metrics.
-- `src/config/config.yaml` currently lists regression-model parameter grids, which do not match the classifier names used by the training code.
-- The API/UI input schema is unrelated to the Bank Marketing dataset, as noted above.
+The application loads the saved best model and fitted preprocessor at startup and launches the Streamlit website. The website is available at `http://127.0.0.1:8501`, the API health check at `http://127.0.0.1:8000/health`, and interactive API documentation at `http://127.0.0.1:8000/docs`. If the trained artifacts are missing, the health check reports the model as unavailable and predictions return HTTP 503; run the training pipeline first.
 
-These mismatches mean the repository should be treated as an in-progress MLOps project; successful execution alone does not establish that its logged metrics or serving predictions are valid.
+The API and website use the Bank Marketing feature schema and report a positive-class probability when supported by the selected estimator. The MLflow model-loading form remains available for loading a different run.
+
+## Model selection and metrics
+
+All configured classifier families, including decision-function-only estimators, are evaluated. Hyperparameter search targets positive-class F1; thresholds are calibrated from out-of-fold training scores with at least 0.80 positive-class recall. The saved best model is selected by out-of-fold F1, not test-set performance. Feature importance uses native values when available and permutation importance otherwise. Evaluation reports positive-class precision, recall, and F1 so the minority subscription class is visible.

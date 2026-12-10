@@ -1,10 +1,9 @@
-import mlflow
 from .settings import load_config
 import os
 from pathlib import Path
 import subprocess
 from fastapi import FastAPI
-from .routes.api import api_route
+from .routes.api import api_route, load_local_model
 from contextlib import asynccontextmanager
 from .utilities import run_ui , Preprocess
 config = load_config()
@@ -25,12 +24,7 @@ async def StartSpain(app :FastAPI):
     app.processor = Preprocess(config)
     
 
-    app.mlflow = mlflow
-    app.mlflow.set_tracking_uri(config["mlflow"]["tracking_uri"])
-    app.mlflow.set_experiment(config["mlflow"]["experiment_name"])
-
-
-    app.model = None
+    app.model, app.model_name = load_local_model()
     
 
 

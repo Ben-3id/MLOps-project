@@ -8,9 +8,10 @@ inside the active MLflow run:
   - pr_curve.png
   - threshold_analysis.png
   - class_metrics_bar.png
-  - feature_importance.png (tree-based models)
+  - feature_importance.png (native or permutation-based importance)
   - classification_report.txt
   - classification_report.csv
+  - model_comparison.csv
   - model_summary.md
 """
 
@@ -39,6 +40,7 @@ from sklearn.metrics import (
     roc_auc_score,
     roc_curve,
 )
+from sklearn.inspection import permutation_importance
 
 sns.set_theme(style="whitegrid", palette="muted")
 
@@ -120,8 +122,19 @@ def _plot_pr_curve(y_true, y_score, out_path: Path, title: str) -> float:
     return float(ap)
 
 
-def _plot_threshold_analysis(y_true, y_score, out_path: Path, title: str) -> tuple[float, float]:
-    thresholds = np.linspace(0.01, 0.99, 200)
+def _plot_threshold_analysis(
+    y_true, y_score, out_path: Path, title: str, score_method: str
+) -> tuple[float, float]:
+    if score_method == "predict_proba":
+        default_threshold = 0.5
+        thresholds = np.linspace(0.01, 0.99, 200)
+    else:
+        default_threshold = 0.0
+        score_min, score_max = float(np.min(y_score)), float(np.max(y_score))
+        margin = max((score_max - score_min) * 0.05, 1e-6)
+        thresholds = np.linspace(score_min - margin, score_max + margin, 200)
+    thresholds = np.unique(np.append(thresholds, default_threshold))
+
     f1s, precs, recs = [], [], []
     for t in thresholds:
         preds = (y_score >= t).astype(int)
@@ -143,8 +156,20 @@ def _plot_threshold_analysis(y_true, y_score, out_path: Path, title: str) -> tup
         lw=1.3,
         label=f"Best F1 threshold = {best_t:.2f}",
     )
-    ax.axvline(0.5, linestyle=":", color="grey", lw=1, alpha=0.6, label="Default (0.5)")
-    ax.set(xlabel="Decision Threshold", ylabel="Score", xlim=[0, 1], ylim=[0, 1.05])
+    ax.axvline(
+        default_threshold,
+        linestyle=":",
+        color="grey",
+        lw=1,
+        alpha=0.6,
+        label=f"Default ({default_threshold:g})",
+    )
+    ax.set(
+        xlabel="Decision Threshold",
+        ylabel="Score",
+        xlim=[float(np.min(thresholds)), float(np.max(thresholds))],
+        ylim=[0, 1.05],
+    )
     ax.set_title(title, fontsize=13, fontweight="bold")
     ax.legend(fontsize=9)
     plt.tight_layout()
@@ -183,7 +208,15 @@ def _plot_class_metrics_bar(report_dict: dict, out_path: Path, title: str) -> No
     plt.close(fig)
 
 
-def _plot_feature_importance(model, feature_names: list[str], out_path: Path, title: str, top_n: int = 25) -> bool:
+def _plot_feature_importance(
+    model,
+    feature_names: list[str],
+    out_path: Path,
+    title: str,
+    X_eval: pd.DataFrame,
+    y_eval,
+    top_n: int = 25,
+) -> bool:
     est = model
     for _ in range(5):
         if hasattr(est, "feature_importances_"):
@@ -195,10 +228,24 @@ def _plot_feature_importance(model, feature_names: list[str], out_path: Path, ti
         else:
             break
 
-    if not hasattr(est, "feature_importances_"):
-        return False
+    if hasattr(est, "feature_importances_"):
+        imps = np.asarray(est.feature_importances_)
+    else:
+        sample_count = min(500, len(X_eval))
+        sample_indices = np.random.RandomState(42).choice(
+            len(X_eval), size=sample_count, replace=False
+        )
+        result = permutation_importance(
+            model,
+            X_eval.iloc[sample_indices],
+            np.asarray(y_eval).ravel()[sample_indices],
+            scoring="f1",
+            n_repeats=3,
+            random_state=42,
+            n_jobs=1,
+        )
+        imps = result.importances_mean
 
-    imps = np.asarray(est.feature_importances_)
     if len(imps) != len(feature_names):
         feature_names = [f"f{i}" for i in range(len(imps))]
 
@@ -232,12 +279,13 @@ def _plot_feature_importance(model, feature_names: list[str], out_path: Path, ti
 
 def _get_scores(model, X):
     if hasattr(model, "predict_proba"):
-        return model.predict_proba(X)[:, 1], True
+        classes = list(model.classes_)
+        if 1 not in classes:
+            raise ValueError("The classifier does not contain the positive class.")
+        return model.predict_proba(X)[:, classes.index(1)], "predict_proba"
     if hasattr(model, "decision_function"):
-        raw = model.decision_function(X)
-        scaled = (raw - raw.min()) / (raw.max() - raw.min() + 1e-9)
-        return scaled, True
-    return None, False
+        return np.asarray(model.decision_function(X)).ravel(), "decision_function"
+    return None, None
 
 
 def _build_model_summary_md(
@@ -252,7 +300,7 @@ def _build_model_summary_md(
     flag = "Low" if abs(gap) < 0.05 else ("Moderate" if abs(gap) < 0.20 else "High")
     roc_str = f"{metrics['test_roc_auc']:.4f}" if metrics["test_roc_auc"] is not None else "—"
     loss_str = f"{metrics['test_log_loss']:.4f}" if metrics["test_log_loss"] is not None else "—"
-    fi_row = "| `feature_importance.png` | Top feature importances (tree models) |\n" if has_feature_importance else ""
+    fi_row = "| `feature_importance.png` | Native or permutation feature importance |\n" if has_feature_importance else ""
 
     return textwrap.dedent(f"""
     # Model Run Card — {model_name}
@@ -262,26 +310,27 @@ def _build_model_summary_md(
     | **Run ID** | `{run_id}` |
     | **Model** | `{model_name}` |
 
-    ## Test-Set Metrics
+    ## Test-Set Metrics (positive class: subscription)
     | Metric | Value |
     |---|---|
     | Accuracy | {metrics['test_accuracy']:.4f} |
-    | F1 (weighted) | {metrics['test_f1']:.4f} |
-    | Precision (weighted) | {metrics['test_precision']:.4f} |
-    | Recall (weighted) | {metrics['test_recall']:.4f} |
+    | F1 | {metrics['test_f1']:.4f} |
+    | Precision | {metrics['test_precision']:.4f} |
+    | Recall | {metrics['test_recall']:.4f} |
     | ROC-AUC | {roc_str} |
     | Log-Loss | {loss_str} |
 
     ## Generalization
     | Metric | Train | Test | Gap |
     |---|---|---|---|
-    | F1 (weighted) | {metrics['train_f1']:.4f} | {metrics['test_f1']:.4f} | {gap} ({flag}) |
+    | F1 (positive class) | {metrics['train_f1']:.4f} | {metrics['test_f1']:.4f} | {gap} ({flag}) |
 
-    ## Optimal Threshold
+    ## Test-Set Threshold Analysis
+    This threshold analysis is descriptive only; the deployed threshold is selected from out-of-fold training predictions.
     | Setting | Value |
     |---|---|
-    | Best Decision Threshold | {best_t:.3f} |
-    | Minority-Class F1 at Best Threshold | {best_f1_t:.4f} |
+    | Best Test-Set Threshold | {best_t:.3f} |
+    | Positive-Class F1 at Best Test-Set Threshold | {best_f1_t:.4f} |
 
     ## Artifacts in `eval/`
     | File | Description |
@@ -293,6 +342,7 @@ def _build_model_summary_md(
     | `class_metrics_bar.png` | Per-class Precision/Recall/F1 bar chart |
     {fi_row}| `classification_report.txt` | Full sklearn classification report |
     | `classification_report.csv` | Classification report as CSV |
+    | `model_comparison.csv` | Ranked comparison of all candidate models |
     | `model_summary.md` | This run card |
     """).strip()
 
@@ -320,7 +370,7 @@ def log_evaluation_artifacts(
 
     y_train_pred = model.predict(X_train)
     y_test_pred = model.predict(X_test)
-    y_score, has_proba = _get_scores(model, X_test)
+    y_score, score_method = _get_scores(model, X_test)
 
     report_text = classification_report(
         y_test_arr, y_test_pred, target_names=["no", "yes"], zero_division=0
@@ -332,19 +382,19 @@ def log_evaluation_artifacts(
 
     test_roc_auc = None
     test_log_loss = None
-    if has_proba and y_score is not None:
+    if y_score is not None:
         test_roc_auc = float(roc_auc_score(y_test_arr, y_score))
-        if hasattr(model, "predict_proba"):
+        if score_method == "predict_proba":
             test_log_loss = float(log_loss(y_test_arr, model.predict_proba(X_test)))
 
     metrics = {
         "test_accuracy": float(accuracy_score(y_test_arr, y_test_pred)),
-        "test_f1": float(f1_score(y_test_arr, y_test_pred, average="weighted", zero_division=0)),
-        "test_precision": float(precision_score(y_test_arr, y_test_pred, average="weighted", zero_division=0)),
-        "test_recall": float(recall_score(y_test_arr, y_test_pred, average="weighted", zero_division=0)),
+        "test_f1": float(f1_score(y_test_arr, y_test_pred, pos_label=1, zero_division=0)),
+        "test_precision": float(precision_score(y_test_arr, y_test_pred, pos_label=1, zero_division=0)),
+        "test_recall": float(recall_score(y_test_arr, y_test_pred, pos_label=1, zero_division=0)),
         "test_roc_auc": test_roc_auc,
         "test_log_loss": test_log_loss,
-        "train_f1": float(f1_score(y_train_arr, y_train_pred, average="weighted", zero_division=0)),
+        "train_f1": float(f1_score(y_train_arr, y_train_pred, pos_label=1, zero_division=0)),
     }
 
     with tempfile.TemporaryDirectory() as tmp_dir:
@@ -359,11 +409,15 @@ def log_evaluation_artifacts(
         )
 
         best_t, best_f1_t = 0.5, 0.0
-        if has_proba and y_score is not None:
+        if y_score is not None and score_method is not None:
             _plot_roc(y_test_arr, y_score, tmp / "roc_curve.png", f"ROC Curve — {model_name}")
             _plot_pr_curve(y_test_arr, y_score, tmp / "pr_curve.png", f"Precision-Recall — {model_name}")
             best_t, best_f1_t = _plot_threshold_analysis(
-                y_test_arr, y_score, tmp / "threshold_analysis.png", f"Threshold Analysis — {model_name}"
+                y_test_arr,
+                y_score,
+                tmp / "threshold_analysis.png",
+                f"Threshold Analysis — {model_name}",
+                score_method,
             )
 
         _plot_class_metrics_bar(
@@ -371,7 +425,12 @@ def log_evaluation_artifacts(
         )
 
         fi_ok = _plot_feature_importance(
-            model, feature_names, tmp / "feature_importance.png", f"Feature Importance — {model_name}"
+            model,
+            feature_names,
+            tmp / "feature_importance.png",
+            f"Feature Importance — {model_name}",
+            X_test,
+            y_test,
         )
 
         (tmp / "classification_report.txt").write_text(report_text, encoding="utf-8")
@@ -383,6 +442,6 @@ def log_evaluation_artifacts(
         (tmp / "model_summary.md").write_text(summary_md, encoding="utf-8")
 
         mlflow.log_artifacts(str(tmp), artifact_path=artifact_path)
-        if has_proba:
-            mlflow.log_metric("best_f1_threshold", best_t)
-            mlflow.log_metric("best_f1_at_threshold", best_f1_t)
+        if y_score is not None:
+            mlflow.log_metric("test_best_f1_threshold", best_t)
+            mlflow.log_metric("test_best_f1_at_threshold", best_f1_t)

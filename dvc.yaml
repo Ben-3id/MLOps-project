@@ -19,8 +19,10 @@ stages:
     - src/data/splitted/X_df.csv
     - src/data/splitted/y_df.csv
     outs:
-    - src/data/selected/Selected_X.csv
-    - src/data/selected/Selected_y.csv
+    - src/data/selected/X_train_selected.csv
+    - src/data/selected/X_test_selected.csv
+    - src/data/selected/y_train.csv
+    - src/data/selected/y_test.csv
 
   preprocessing:
     cmd: python -m src.pipelines.preprocessor
@@ -28,8 +30,10 @@ stages:
     - src\pipelines\preprocessor.py
     - src\config\config.yaml
     - src\utilities\utilites.py
-    - src/data/selected/Selected_X.csv
-    - src/data/selected/Selected_y.csv
+    - src/data/selected/X_train_selected.csv
+    - src/data/selected/X_test_selected.csv
+    - src/data/selected/y_train.csv
+    - src/data/selected/y_test.csv
     outs:
     - src/data/processed/X_train_proced.csv
     - src/data/processed/X_test_proced.csv
@@ -39,15 +43,21 @@ stages:
 
 
   training:
-    cmd: uv run python -m src.models.model_pipe
+    cmd: set PYTHONUTF8=1 && uv run python -m src.models.model_pipe
     deps:
     - src\models\model_pipe.py
     - src\models\eval_artifacts.py
     - src\config\config.yaml
+    - src\settings.py
     - src\utilities\utilites.py
     - src\models\train.py
     - src\models\models.py
+    - src\models\dumps\preprocessor.pkl
     - src/data/processed/X_train_proced.csv
     - src/data/processed/X_test_proced.csv
     - src/data/processed/y_train_proced.csv
     - src/data/processed/y_test_proced.csv
+    outs:
+    - src\models\dumps\best_model.pkl
+    - src\models\dumps\best_model.json
+    - src\models\dumps\model_comparison.csv

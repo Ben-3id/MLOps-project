@@ -1,4 +1,3 @@
-from sklearn.model_selection import train_test_split
 import pandas as pd
 from ..settings import load_config
 from ..utilities import Preprocess
@@ -11,36 +10,20 @@ def main():
     config = load_config()
 
     dist_path = os.path.join(
-        root_path, 
-        config['data']['processed_data_path']
-        )
-
-    X = pd.read_csv(
-        os.path.join(
-            os.path.join(
-                root_path , config['data']['selected_data_path']
-            ) , "Selected_X.csv"
-        )
+        root_path,
+        config["data"]["processed_data_path"],
+    )
+    selected_path = os.path.join(
+        root_path,
+        config["data"]["selected_data_path"],
     )
 
-    y = pd.read_csv(
-        os.path.join(
-            os.path.join(
-                root_path , config['data']['selected_data_path']
-            ) , "Selected_y.csv"
-        )
-    )
+    X_train = pd.read_csv(os.path.join(selected_path, "X_train_selected.csv"))
+    X_test = pd.read_csv(os.path.join(selected_path, "X_test_selected.csv"))
+    y_train = pd.read_csv(os.path.join(selected_path, "y_train.csv"))
+    y_test = pd.read_csv(os.path.join(selected_path, "y_test.csv"))
 
-    X_train , X_test , y_train , y_test = train_test_split(
-                X , y ,
-                test_size = config['data']['test_size'] ,
-                shuffle= config['data']['shuffle'] ,
-                random_state= config['data']['random_state'] ,
-                stratify= y ,
-        )
-
-    if not os.path.exists(dist_path):
-        os.makedirs(dist_path)
+    os.makedirs(dist_path, exist_ok=True)
 
     processor = Preprocess(config , X_train.sample(5))
 

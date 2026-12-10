@@ -23,35 +23,30 @@ st.write(
 st.sidebar.subheader("Model Management")
 
 with st.sidebar.form("model_form"):
-    model_id = st.text_input("MLflow Run ID")
-    model_name = st.text_input("Artifact Name", value="model")
-
     load_submitted = st.form_submit_button(
-        "Load Model",
+        "Load Model from Dumps",
         use_container_width=True
     )
 
-if "model_loaded" not in st.session_state:
+try:
+    health_response = requests.get(f"{API_URL}/health", timeout=5)
+    health_response.raise_for_status()
+    health = health_response.json()
+    st.session_state.model_loaded = bool(
+        health["model_loaded"] and health["preprocessor_loaded"]
+    )
+    if st.session_state.model_loaded:
+        st.sidebar.caption(f"Active model: {health['model_name']}")
+except (requests.RequestException, KeyError, TypeError, ValueError):
     st.session_state.model_loaded = False
 
 if load_submitted:
     try:
-        if not model_id.strip():
-            st.error("Please enter an MLflow Run ID.")
-        else:
-            response = requests.post(
-                f"{API_URL}/get-model",
-                params={
-                    "model_id": model_id,
-                    "model_name": model_name
-                },
-                timeout=120
-            )
+        response = requests.post(f"{API_URL}/get-model", timeout=30)
+        response.raise_for_status()
 
-            response.raise_for_status()
-
-            st.session_state.model_loaded = True
-            st.sidebar.success("Model loaded successfully!")
+        st.session_state.model_loaded = True
+        st.sidebar.success("Model loaded successfully!")
 
     except requests.RequestException as e:
         st.session_state.model_loaded = False
@@ -248,7 +243,7 @@ with st.form("prediction_form"):
 if submitted:
 
     if not st.session_state.model_loaded:
-        st.error("Please load an MLflow model first.")
+        st.error("Please load the model from the dumps folder first.")
 
     else:
 
