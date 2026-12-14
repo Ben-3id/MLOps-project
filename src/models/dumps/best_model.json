@@ -1,0 +1,7 @@
+{
+  "run_id": "c4f33376d7b94147a22a6c9d44a5c58c",
+  "oof_f1": 0.4726180090614741,
+  "oof_recall": 0.5121848739495798,
+  "threshold": 0.19472979948139976,
+  "model_name": "StackingClassifier"
+}
